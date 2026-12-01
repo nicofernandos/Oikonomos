@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "oikonomos-api",
+  "main": "dist/workers.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": {
+    "command": "npm run build"
+  },
+  "alias": {
+    "@nestjs/microservices": "./scripts/worker-optional.mjs",
+    "@nestjs/microservices/microservices-module.js": "./scripts/worker-optional.mjs",
+    "@nestjs/websockets/socket-module.js": "./scripts/worker-optional.mjs"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "6a8583fb739e4d09bd78899145f3a031"
+    }
+  ]
+}

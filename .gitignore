@@ -1,0 +1,17 @@
+# Dependencies and generated build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.wrangler/
+
+# Credentials stay outside Git; keep the documented example.
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Local output
+*.log
+backups/
