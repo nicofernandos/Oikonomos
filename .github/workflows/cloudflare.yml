@@ -137,7 +137,7 @@ jobs:
         env: 
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL}}
         run: |
-          if[ -z "$DATABASE_URL" ]; then 
+          if [ -z "$DATABASE_URL" ]; then 
             echo "Github Secret NEON_DATABASE_URL is not set"
             exit 1
             fi
