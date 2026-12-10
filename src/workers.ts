@@ -17,7 +17,12 @@ let initialization: Promise<void> | undefined;
 
 async function initializeNest(): Promise<void> {
   const app = await NestFactory.create(AppModule);
-  app.enableCors({ origin: 'https://oikonomos-frontend.pages.dev' });
+  app.enableCors({
+    origin: [
+      'https://oikonomos-frontend.pages.dev',
+      'https://oikonomos.nicode.my.id',
+    ],
+  });
 
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
