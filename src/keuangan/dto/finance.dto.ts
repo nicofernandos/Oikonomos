@@ -45,7 +45,13 @@ export function reportId(value: string): number {
   return Number(id);
 }
 function text(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 2000 || value.includes('\u0000') || /[\uD800-\uDFFF]/u.test(value))
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > 2000 ||
+    value.includes('\u0000') ||
+    /[\uD800-\uDFFF]/u.test(value)
+  )
     invalid();
   return value.trim();
 }
@@ -92,5 +98,19 @@ export function reconciliation(value: unknown) {
   return { kas: kas(o.kas), saldo_fisik: money(o.saldo_fisik, true) };
 }
 export type TransactionInput = ReturnType<typeof transaction>;
+export function openingBalance(value: unknown) {
+  const o = object(value, ['per_tanggal', 'kas', 'dikonfirmasi', 'catatan']);
+  if (o.per_tanggal !== '2026-11-08' || o.dikonfirmasi !== true) invalid();
+  const amounts = object(o.kas, [...KAS]);
+  const catatan = text(o.catatan);
+  if (catatan.length > 1000) invalid();
+  const kas = {} as Record<Kas, string>;
+  for (const key of KAS) {
+    if (typeof amounts[key] !== 'string') invalid();
+    kas[key] = money(amounts[key], true);
+  }
+  return { per_tanggal: o.per_tanggal, kas, dikonfirmasi: true, catatan };
+}
+export type OpeningBalanceInput = ReturnType<typeof openingBalance>;
 export type OfferingInput = ReturnType<typeof offering>;
 export type ReconciliationInput = ReturnType<typeof reconciliation>;

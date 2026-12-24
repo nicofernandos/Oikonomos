@@ -39,6 +39,9 @@ const rows = (sql: string) => {
         selisih: '0',
       },
     ];
+  if (sql.includes('FROM rekonsiliasi'))
+    return openings.map(({ kas }) => ({ kas, saldo_sistem: '0', saldo_fisik: '0', selisih: '0' }));
+  if (sql.includes('UPDATE laporan_mingguan')) return [{ ...report, terkunci: true }];
   return [];
 };
 const client = { query: vi.fn(async (sql: string) => ({ rows: rows(sql) })) };
@@ -172,8 +175,8 @@ describe('finance HTTP contract (real controllers, service, repository and JWT g
       .expect(400);
     expect(db.withTransaction).not.toHaveBeenCalled();
   });
-  it('allows all roles to read but only bendahara to write', async () => {
-    for (const value of ['admin', 'majelis']) {
+  it('allows majelis to read but not write in standalone approval mode', async () => {
+    for (const value of ['majelis']) {
       role = value;
       await request(app.getHttpServer())
         .get('/api/laporan')
@@ -194,7 +197,36 @@ describe('finance HTTP contract (real controllers, service, repository and JWT g
     }
     expect(db.withTransaction).not.toHaveBeenCalled();
   });
-  it('rejects locked report mutations and exposes no legacy CRUD, delete or unlock', async () => {
+  it('allows admin creation, transaction, offering and reconciliation through the real HTTP stack', async () => {
+    role = 'admin';
+    for (const [path, body] of [
+      ['', { tanggal: '2026-11-15' }],
+      ['/1/transaksi', tx],
+      [
+        '/1/persembahan',
+        {
+          nama: 'Admin',
+          bulan: '2026-11-01',
+          tanggal: '2026-11-15',
+          nominal: '25',
+        },
+      ],
+      ['/1/rekonsiliasi', { kas: 'gereja', saldo_fisik: '0' }],
+    ] as const) {
+      await request(app.getHttpServer())
+        .post('/api/laporan' + path)
+        .auth(token, { type: 'bearer' })
+        .send(body)
+        .expect(201);
+    }
+  });
+  it('allows admin to lock a fully reconciled report', async () => {
+    role = 'admin';
+    const response = await request(app.getHttpServer()).post('/api/laporan/1/kunci').auth(token, { type: 'bearer' }).send({}).expect(201);
+    expect(response.body.terkunci).toBe(true);
+  });
+  it('rejects locked report mutations and exposes no legacy CRUD, delete or unlock even for admin', async () => {
+    role = 'admin';
     locked = true;
     await request(app.getHttpServer())
       .post('/api/laporan/1/transaksi')

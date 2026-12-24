@@ -24,14 +24,14 @@ const expectedRoutes = [
   'GET /api/users/:id', 'PATCH /api/users/:id', 'POST /api/users/:id/reset-password', 'GET /api/laporan',
   'POST /api/laporan', 'GET /api/laporan/:id', 'POST /api/laporan/:id/transaksi',
   'POST /api/laporan/:id/persembahan', 'POST /api/laporan/:id/rekonsiliasi',
-  'POST /api/laporan/:id/kunci', 'GET /api/saldo',
+  'POST /api/laporan/:id/kunci', 'GET /api/saldo', 'GET /api/saldo/awal', 'POST /api/saldo/awal',
   'GET /api/inventaris', 'POST /api/inventaris', 'GET /api/inventaris/:id',
   'PATCH /api/inventaris/:id', 'DELETE /api/inventaris/:id',
   'POST /api/inventaris/:id/pulihkan', 'POST /api/inventaris/:id/kondisi',
   'GET /api/inventaris/:id/riwayat-kondisi', 'GET /api/inventaris/:id/peminjaman',
   'POST /api/inventaris/:id/peminjaman', 'POST /api/inventaris/:id/peminjaman/:loanId/kembali',
 ].sort();
-const adminOnly = new Set(['GET /api/users', 'GET /api/users/:id', 'POST /api/users', 'POST /api/auth/users', 'PATCH /api/users/:id', 'POST /api/users/:id/reset-password', ...expectedRoutes.filter((route) => route.includes('/api/inventaris') && !route.startsWith('GET '))]);
+const adminOnly = new Set(['GET /api/saldo/awal', 'POST /api/saldo/awal', 'GET /api/users', 'GET /api/users/:id', 'POST /api/users', 'POST /api/auth/users', 'PATCH /api/users/:id', 'POST /api/users/:id/reset-password', ...expectedRoutes.filter((route) => route.includes('/api/inventaris') && !route.startsWith('GET '))]);
 const treasurerOnly = new Set(['POST /api/laporan', 'POST /api/laporan/:id/transaksi', 'POST /api/laporan/:id/persembahan', 'POST /api/laporan/:id/rekonsiliasi', 'POST /api/laporan/:id/kunci']);
 const publicRoutes = new Set(['GET /api/health', 'POST /api/auth/login']);
 
@@ -65,7 +65,7 @@ suite('Debug matrix semua route AppModule dengan PostgreSQL asli', () => {
     for (const role of ['admin', 'bendahara', 'majelis'] as const) {
       ids[role] = (await pool.query('INSERT INTO users(username,password_hash,nama,peran) VALUES($1,$2,$1,$3) RETURNING id', [role, await hasher.hash(password), role])).rows[0].id;
     }
-    await pool.query("INSERT INTO saldo_awal(kas,nominal,per_tanggal) SELECT unnest(enum_range(NULL::jenis_kas)),100000,'2026-11-08'::date");
+
     const { AppModule } = await import('../src/app.module.js');
     const config: Record<string, string> = { DATABASE_URL: url.toString(), JWT_SECRET: 'matrix-only-secret-longer-than-thirty-two-bytes', REQUIRE_MAJELIS_APPROVAL: 'false' };
     const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -162,6 +162,13 @@ suite('Debug matrix semua route AppModule dengan PostgreSQL asli', () => {
     await happy('patch', `/api/users/${targetUserId}`, 200, 'admin', { nama: 'Matrix Renamed' }, 'PATCH /api/users/:id');
     await happy('post', `/api/users/${targetUserId}/reset-password`, 200, 'admin', { password: 'matrix-replacement-123' }, 'POST /api/users/:id/reset-password');
     await happy('patch', '/api/auth/password', 200, 'majelis', { currentPassword: password, newPassword: 'matrix-replacement-123' });
+    const opening = { per_tanggal: '2026-11-08', kas: { gereja: '100000', pusat: '100000', diakonia: '100000', pembangunan: '100000' }, dikonfirmasi: true, catatan: 'Fixture khusus database uji terisolasi' };
+    expect((await happy('get', '/api/saldo/awal', 200, 'admin')).body.dapat_diisi).toBe(true);
+    expect((await happy('post', '/api/saldo/awal', 201, 'admin', opening)).body.lengkap).toBe(true);
+    await probe('post', '/api/saldo/awal', 409, 'admin', opening);
+    expect((await pool.query("SELECT siapa,ringkasan FROM audit_log WHERE aksi='verifikasi_saldo_awal'")).rows).toEqual([
+      { siapa: me.body.id, ringkasan: opening },
+    ]);
     const created = await happy('post', '/api/laporan', 201, 'bendahara', { tanggal: '2026-11-15' });
     reportId = created.body.id;
     await happy('get', '/api/laporan', 200, 'majelis');
@@ -194,7 +201,7 @@ suite('Debug matrix semua route AppModule dengan PostgreSQL asli', () => {
     for (const route of expectedRoutes) {
       for (const role of ['admin', 'bendahara', 'majelis'] as const) {
         const spec = input(route);
-        if ((adminOnly.has(route) && role !== 'admin') || (treasurerOnly.has(route) && role !== 'bendahara')) {
+        if ((adminOnly.has(route) && role !== 'admin') || (treasurerOnly.has(route) && role !== 'bendahara' && role !== 'admin')) {
           await probe(spec.method, spec.path, 403, role, spec.body, route, 'authorization');
         } else if (spec.method === 'get' && !publicRoutes.has(route)) {
           await probe(spec.method, spec.path, 200, role, undefined, route, 'authorization');

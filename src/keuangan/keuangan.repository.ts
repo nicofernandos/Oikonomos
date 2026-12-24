@@ -13,6 +13,7 @@ import {
   type TransactionInput,
   type OfferingInput,
   type ReconciliationInput,
+  type OpeningBalanceInput,
 } from './dto/finance.dto.js';
 const TX =
   'id::text, laporan_id, kas, jenis, uraian, nominal::text, tanggal::text, koreksi_dari::text, dibuat_oleh, dibuat_pada';
@@ -67,6 +68,63 @@ function sum(rows: { nominal: string }[]): string {
 @Injectable()
 export class KeuanganRepository {
   constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  private async openingState(c: PoolClient) {
+    const { rows } = await c.query<{
+      kas: Kas;
+      nominal: string;
+      per_tanggal: string;
+      is_deleted: boolean;
+    }>(
+      'SELECT kas, nominal::text, per_tanggal::text, is_deleted FROM saldo_awal ORDER BY kas',
+    );
+    const reports = await c.query('SELECT id FROM laporan_mingguan LIMIT 1');
+    const saldo = rows
+      .filter((row) => !row.is_deleted)
+      .map(({ kas, nominal, per_tanggal }) => ({ kas, nominal, per_tanggal }));
+    return {
+      per_tanggal: '2026-11-08',
+      lengkap:
+        saldo.length === 4 &&
+        KAS.every((kas) =>
+          saldo.some(
+            (row) => row.kas === kas && row.per_tanggal === '2026-11-08',
+          ),
+        ),
+      dapat_diisi: rows.length === 0 && reports.rows.length === 0,
+      saldo,
+    };
+  }
+  openingStatus() {
+    return this.db.withTransaction(async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock(20261108)');
+      return this.openingState(c);
+    });
+  }
+  initializeOpening(input: OpeningBalanceInput, actor: number) {
+    return this.db.withTransaction(async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock(20261108)');
+      const state = await this.openingState(c);
+      if (!state.dapat_diisi)
+        throw new ConflictException(
+          'Setup saldo awal hanya dapat dilakukan sekali sebelum ada saldo awal atau laporan; hubungi operator untuk pemeriksaan data yang sudah ada',
+        );
+      for (const kas of KAS) {
+        await c.query(
+          'INSERT INTO saldo_awal(kas, nominal, per_tanggal) VALUES ($1, $2, $3::date)',
+          [kas, input.kas[kas], input.per_tanggal],
+        );
+      }
+      await this.audit(
+        c,
+        actor,
+        'verifikasi_saldo_awal',
+        'saldo_awal',
+        input.per_tanggal,
+        input,
+      );
+      return this.openingState(c);
+    }, actor);
+  }
   private async audit(
     c: PoolClient,
     actor: number,

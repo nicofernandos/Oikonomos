@@ -17,8 +17,22 @@ export class KeuanganService {
     this.requireApproval = value === 'true';
   }
   private writer(user: AuthUser) {
-    if (user.peran !== 'bendahara')
-      throw new ForbiddenException('Hanya bendahara dapat menulis keuangan');
+    if (user.peran !== 'bendahara' && user.peran !== 'admin')
+      throw new ForbiddenException(
+        'Hanya bendahara atau admin dapat menulis keuangan',
+      );
+  }
+  private admin(user: AuthUser) {
+    if (user.peran !== 'admin')
+      throw new ForbiddenException('Hanya admin dapat menyiapkan saldo awal');
+  }
+  openingStatus(user: AuthUser) {
+    this.admin(user);
+    return this.repository.openingStatus();
+  }
+  initializeOpening(user: AuthUser, body: unknown) {
+    this.admin(user);
+    return this.repository.initializeOpening(dto.openingBalance(body), user.id);
   }
   create(user: AuthUser, body: unknown) {
     this.writer(user);
@@ -59,14 +73,15 @@ export class KeuanganService {
   }
   lock(user: AuthUser, id: string, body: unknown) {
     if (
-      this.requireApproval
+      user.peran !== 'admin' &&
+      (this.requireApproval
         ? user.peran !== 'majelis'
-        : user.peran !== 'bendahara'
+        : user.peran !== 'bendahara')
     )
       throw new ForbiddenException(
         this.requireApproval
-          ? 'Penguncian memerlukan persetujuan majelis'
-          : 'Hanya bendahara dapat mengunci laporan',
+          ? 'Penguncian memerlukan persetujuan majelis atau admin'
+          : 'Hanya bendahara atau admin dapat mengunci laporan',
       );
     dto.object(body ?? {}, []);
     return this.repository.lock(

@@ -76,7 +76,7 @@ suite('API fase 1 dengan PostgreSQL asli (schema terisolasi)', () => {
     await api().get('/api/health').expect(200);
     await api().get('/api').expect(401);
     await api().get('/api/laporan').expect(401);
-    await api().post('/api/laporan').set('Authorization', bearer('admin')).send({ tanggal: '2026-11-15' }).expect(403);
+    await api().post('/api/laporan').set('Authorization', bearer('admin')).send({ tanggal: '2026-11-15' }).expect(409);
     await api().get('/api/keuangan').set('Authorization', bearer()).expect(404);
     await api().get('/api/inventaris').set('Authorization', bearer()).expect(404);
   });
