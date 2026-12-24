@@ -25,6 +25,8 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+Panduan implementasi frontend: [Dokumentasi seluruh API](docs/API-FRONTEND.md) — endpoint, autentikasi, hak akses, request/respons, dan contoh React/TypeScript.
+
 ## Project setup
 
 ```bash

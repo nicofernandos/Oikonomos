@@ -1,6 +1,6 @@
 # Kontrak API keuangan fase 1
 
-Semua rute memakai prefiks `/api`, JWT bearer, dan guard autentikasi global dari AuthModule. `KeuanganModule` tidak membuka rute publik. Admin, bendahara, dan majelis boleh membaca. Hanya bendahara boleh membuat laporan, transaksi, persembahan, dan rekonsiliasi. Tidak ada PATCH, DELETE, atau operasi membuka kembali laporan; scaffold `/api/keuangan` dihapus.
+Semua rute memakai prefiks `/api`, JWT bearer, dan guard autentikasi global dari AuthModule. `KeuanganModule` tidak membuka rute publik. Admin, bendahara, dan majelis boleh membaca laporan dan saldo. Admin dan bendahara boleh membuat laporan, transaksi, persembahan, dan rekonsiliasi. Setup saldo awal khusus admin. Tidak ada PATCH, DELETE, atau operasi membuka kembali laporan; scaffold `/api/keuangan` dihapus.
 
 ## Format umum
 
@@ -114,7 +114,7 @@ Satu kas per permintaan. Sistem menghitung saldo terbaru di bawah row lock lapor
 
 Body kosong atau `{}`; tidak menerima field persetujuan dari klien. Respons `Laporan` terkunci.
 
-`REQUIRE_MAJELIS_APPROVAL` tidak diisi berarti `false`. Bila diisi, hanya string persis `true` atau `false` diterima; nilai lainnya menggagalkan startup. Bila false, hanya bendahara boleh mengunci. Bila true, hanya majelis boleh mengunci; tindakan ini sekaligus persetujuan dan mengisi kedua kolom penyetuju. Penyetuju tidak boleh sama dengan pembuat transaksi terakhir (urutan ID turun); laporan tanpa transaksi tidak memiliki penginput terakhir.
+`REQUIRE_MAJELIS_APPROVAL` tidak diisi berarti `false`. Bila diisi, hanya string persis `true` atau `false` diterima; nilai lainnya menggagalkan startup. Bila false, bendahara atau admin boleh mengunci. Bila true, majelis atau admin boleh mengunci; tindakan ini sekaligus persetujuan dan mengisi kedua kolom penyetuju. Penyetuju tidak boleh sama dengan pembuat transaksi terakhir (urutan ID turun), termasuk admin; laporan tanpa transaksi tidak memiliki penginput terakhir.
 
 Penguncian membutuhkan empat rekonsiliasi lengkap, snapshot `saldo_sistem` masih sama dengan saldo yang baru dihitung, dan keempat selisih nol. Jika snapshot kedaluwarsa, ulangi rekonsiliasi. Jika selisih nonnol, tambah transaksi penyesuaian dengan uraian alasan, lalu rekonsiliasi ulang. Tidak ada unlock.
 
@@ -135,4 +135,38 @@ Aturan usulan larangan saldo negatif (BR-K03) **belum diaktifkan**; perlu konfir
 
 ## Persiapan saldo awal
 
-Tidak ada saldo awal fiktif/dummy/seed dan tidak ada API admin saldo awal. Sebelum laporan pertama, operator harus memeriksa kertas asli bersama bendahara, mencatat persetujuan, lalu memasukkan keempat nominal nyata melalui prosedur SQL admin dalam satu transaksi memakai advisory lock `20261108` dan audit `audit_log`. Gunakan parameter SQL untuk nominal yang sudah diverifikasi; jangan mengganti saldo demi menyesuaikan rekonsiliasi. Setelah laporan terkunci, perubahan dibatasi guard database/prosedur khusus admin. Migrasi skema ditangani terpisah; modul ini tidak mengubah migrasi.
+Tidak ada saldo awal fiktif/dummy/seed. Sebelum laporan pertama, admin harus memeriksa bukti asli bersama bendahara, lalu menggunakan API berikut. Verifikasi berarti konfirmasi manusia atas bukti asli, bukan pemeriksaan otomatis kebenaran nominal oleh server.
+
+### GET /api/saldo/awal
+
+Khusus admin. Respons 200:
+
+```ts
+{
+  per_tanggal: '2026-11-08',
+  lengkap: boolean,
+  dapat_diisi: boolean,
+  saldo: { kas: Kas, nominal: string, per_tanggal: string }[]
+}
+```
+
+`lengkap` berarti empat saldo aktif bertanggal baseline tersedia. `dapat_diisi` hanya true bila belum pernah ada saldo awal (termasuk soft-deleted) dan belum ada laporan. Data parsial tetap ditampilkan, tetapi tidak dapat ditimpa lewat endpoint ini; hubungi operator untuk pemeriksaan. Catatan verifikasi dan pelaku tersimpan pada audit, tidak dikembalikan sebagai metadata klien.
+
+### POST /api/saldo/awal
+
+Khusus admin. Body:
+
+```ts
+{
+  per_tanggal: '2026-11-08',
+  kas: { gereja: string, pusat: string, diakonia: string, pembangunan: string },
+  dikonfirmasi: true,
+  catatan: string
+}
+```
+
+Keempat nominal wajib string desimal kanonik nonnegatif, maksimum `9223372036854775807`; JSON number tidak diterima pada endpoint ini. Jangan mengisi angka rekaan. `catatan` wajib berisi keterangan pemeriksaan/persetujuan bendahara, trim 1–1000 karakter. Tanggal baseline mengikuti constraint database, bukan tanggal input hari ini. Field asing ditolak.
+
+Respons 201 memakai bentuk GET di atas, `lengkap: true` dan `dapat_diisi: false`. Empat insert, actor ID admin, trigger audit nilai sebelum/sesudah, dan event `verifikasi_saldo_awal` dengan catatan dijalankan dalam satu transaksi, memakai advisory lock `20261108` yang sama dengan pembuatan/penguncian laporan. Gagal satu langkah membatalkan transaksi. Tidak ada upsert, reset, atau update saldo awal melalui API ini.
+
+Error: 400 body tidak valid, 401 tanpa autentikasi, 403 bukan admin, 409 saldo awal sudah ada (meskipun parsial/soft-deleted) atau ada laporan. Pengiriman ulang tidak menimpa data. Tidak membutuhkan migrasi tambahan bila seluruh migrasi project sudah terpasang.

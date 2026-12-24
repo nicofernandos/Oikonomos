@@ -67,6 +67,14 @@ export class SaldoController {
   constructor(
     @Inject(KeuanganService) private readonly service: KeuanganService,
   ) {}
+  @Get('awal')
+  openingStatus(@Req() req: AuthRequest) {
+    return this.service.openingStatus(req.user);
+  }
+  @Post('awal')
+  initializeOpening(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.service.initializeOpening(req.user, body);
+  }
   @Get()
   saldo(@Query('tanggal') tanggal: unknown) {
     return this.service.saldo(tanggal);
